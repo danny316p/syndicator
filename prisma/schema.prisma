@@ -1,0 +1,64 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  password_hash String // In production, use bcrypt
+  timezone      String   @default("America/New_York")
+  
+  // Store OAuth tokens encrypted in production
+  accounts      Account[]
+  posts         ScheduledPost[]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Account {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  platform    String   // "instagram", "twitter", "linkedin", "facebook", "pinterest"
+  accessToken String   // Encrypted!
+  tokenExpiry DateTime // Crucial for the Heartbeat check
+  isActive    Boolean  @default(true)
+  
+  // Meta requires a specific Page/Account ID for posting
+  platformAccountId String 
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, platform]) // One token per platform per user
+}
+
+model ScheduledPost {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  
+  imageUrl  String   // The master image URL (Cloudinary/S3)
+  caption   String   @db.Text // Universal caption
+  scheduledFor DateTime // UTC time for the post
+  
+  // Status Tracking
+  status    String   @default("queued") // "queued", "processing", "posted", "failed"
+  errorLog  String?  @db.Text // Exact API error message
+  
+  // Retry logic
+  retryCount Int     @default(0)
+  lastAttempt DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([scheduledFor, status]) // Crucial for the cron worker
+}
